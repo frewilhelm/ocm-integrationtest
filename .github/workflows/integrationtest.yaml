@@ -62,9 +62,6 @@ permissions:
 jobs:
   test-ocm:
     runs-on: ubuntu-latest
-    environment:
-      name: notifications
-      deployment: false
     steps:
       - name: checkout inttest
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,10 +223,21 @@ jobs:
         run: |
           docker container stop registry
           docker container rm -v registry
+
+  # Separate job, because the environment with the Slack token only allows main.
+  # The tests must also run on pull requests.
+  notify:
+    needs: test-ocm
+    if: ${{ always() && inputs.ref == '' && github.ref_name == 'main' && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment:
+      name: notifications
+      deployment: false
+    steps:
       - name: Post to a Slack channel
         id: slack
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa
-        if: ${{ inputs.ref == '' && github.ref_name  == 'main' && github.event_name == 'schedule' && always()}}
         with:
           method: chat.postMessage
           token: ${{ secrets.SLACK_BOT_TOKEN }}
@@ -238,14 +246,14 @@ jobs:
           payload: |
             {
               "channel": "C03NF7KH128",
-              "text" : "OCM Integration Test Report, Status: ${{ job.status }}",
+              "text" : "OCM Integration Test Report, Status: ${{ needs.test-ocm.result }}",
               "blocks": [
                 {
                   "type": "section",
                   "text":
                     {
                       "type": "mrkdwn",
-                      "text": "Integration Test for OCM CLI ${{ job.status == 'success' && ':white_check_mark:' || ':x:' }}  <https://github.com/open-component-model/ocm-integrationtest/actions/runs/${{ github.run_id }}|Github Action>"
+                      "text": "Integration Test for OCM CLI ${{ needs.test-ocm.result == 'success' && ':white_check_mark:' || ':x:' }}  <https://github.com/open-component-model/ocm-integrationtest/actions/runs/${{ github.run_id }}|Github Action>"
                     }
                 }
               ]
